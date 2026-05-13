@@ -3,71 +3,37 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
-    // --- Helpers ---
+    // Helpers
     function isSignedIn() { return request.auth != null; }
-    
     function isAdmin() { 
       return isSignedIn() && (
-        request.auth.uid == "m5ArQWICm4gPHPhUlh2FpdXso8C3" || 
-        (request.auth.token.email != null && request.auth.token.email.lower() == "samuelajak205@gmail.com") ||
-        (request.auth.token.email != null && request.auth.token.email.lower() == "samilutads28@gmail.com")
-      ); 
+        request.auth.uid == "m5ArQWICm4gPHPhUlh2FpdXso8C3" ||
+        request.auth.token.email == "samuelajak205@gmail.com" ||
+        request.auth.token.email == "samilutads28@gmail.com"
+      );
     }
+    function isStaff() {
+      return isSignedIn() && exists(/databases/$(database)/documents/staff_roles/$(request.auth.token.email.lower()));
+    }
+    function isManager() { return isAdmin() || isStaff(); }
 
-    function isManager() {
-      // Simplified manager check to avoid exists() for now
-      return isAdmin();
-    }
-    
-    function incoming() { return request.resource.data; }
-    
-    // Public collections (Rooms, Config, Images, Feedback)
-    match /rooms/{roomId} {
-      allow read: if true;
-      allow write: if isManager();
-    }
+    // PUBLIC COLLECTIONS
+    match /rooms/{docId} { allow read: if true; allow write: if isManager(); }
+    match /hotelConfig/{docId} { allow read: if true; allow write: if isManager(); }
+    match /hotelImages/{docId} { allow read: if true; allow write: if isManager(); }
+    match /staff_roles/{docId} { allow read: if true; allow write: if isAdmin(); }
+    match /feedback/{docId} { allow read: if true; allow create: if isSignedIn(); allow update, delete: if isManager(); }
 
-    match /hotelConfig/{configId} {
-      allow read: if true;
-      allow write: if isManager();
-    }
-
-    match /hotelImages/{imageId} {
-      allow read: if true;
-      allow write: if isManager();
-    }
-
-    match /feedback/{feedbackId} {
-      allow read: if true;
+    // PROTECTED COLLECTIONS
+    match /bookings/{docId} {
       allow create: if isSignedIn();
+      allow read: if isManager() || (isSignedIn() && (resource == null || resource.data.userId == request.auth.uid));
       allow update, delete: if isManager();
     }
+    match /messages/{docId} { allow read, write: if isSignedIn(); }
+    match /priceAlerts/{docId} { allow read, write: if isSignedIn(); }
 
-    // Role-based collections
-    match /bookings/{bookingId} {
-      allow create: if isSignedIn() && (incoming().userId == request.auth.uid || isManager());
-      allow get, list: if isManager() || (isSignedIn() && (resource == null || resource.data.userId == request.auth.uid));
-      allow update, delete: if isManager();
-    }
-
-    match /staff_roles/{staffId} {
-      allow read: if isManager() || (isSignedIn() && (staffId == request.auth.token.email || staffId == request.auth.token.email.lower()));
-      allow write: if isAdmin();
-    }
-
-    match /messages/{messageId} {
-      allow get, list: if isManager() || (isSignedIn() && (resource == null || resource.data.userId == request.auth.uid));
-      allow create: if isSignedIn() && (incoming().userId == request.auth.uid || isManager());
-      allow update, delete: if isManager();
-    }
-
-    match /priceAlerts/{alertId} {
-      allow create: if isSignedIn() && (incoming().userId == request.auth.uid || isManager());
-      allow get, list: if isManager() || (isSignedIn() && (resource == null || resource.data.userId == request.auth.uid));
-      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isManager());
-    }
-
-    // Default deny with admin escape hatch
+    // GLOBAL ADMIN ESCAPE
     match /{document=**} {
       allow read, write: if isAdmin();
     }

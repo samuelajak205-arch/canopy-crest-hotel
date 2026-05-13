@@ -1,6 +1,6 @@
 {
-  "name": "Lumina Hotel Booking",
-  "description": "Modern hotel room booking prototype.",
+  "name": "Canopy Crest Hotel",
+  "description": "Premium nature-inspired hotel experience with automated booking and guest relations.",
   "requestFramePermissions": ["geolocation"],
   "majorCapabilities": []
 }

@@ -3,8 +3,9 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import React, { useState, useMemo, useEffect } from 'react';
-import { addDoc, collection, getDocs, query, where, doc, getDoc } from 'firebase/firestore';
+import { addDoc, collection, getDocs, query, where, doc, getDoc, getDocFromServer } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from './lib/firebase';
+import firebaseConfig from '../firebase-applet-config.json';
 import { ROOMS, HOTEL_INFO } from './constants';
 import { Room, PriceAlert } from './types';
 import { motion, AnimatePresence } from 'motion/react';
@@ -65,41 +66,67 @@ export default function App() {
   useEffect(() => {
     const fetchInitData = async () => {
       try {
-        console.log("Fetching initial data...");
+        console.log("Fetching initial data for DB:", firebaseConfig.firestoreDatabaseId);
+        
+        // Connectivity check as per Firebase integration guidelines
+        try {
+          await getDocFromServer(doc(db, 'test', 'connection')).catch(e => console.log("Init connection test (expected fail):", e.message));
+        } catch (e) {
+          console.warn("Connection test failed", e);
+        }
+
+        // Fetch rooms and config in parallel
         const [rSnap, cSnap] = await Promise.all([
           getDocs(collection(db, 'rooms')).catch(err => {
-            console.error("Rooms fetch failed with error:", err.code, err.message);
-            handleFirestoreError(err, OperationType.LIST, 'rooms');
+            console.error("Rooms fetch failed with error details:", {
+              code: err.code,
+              message: err.message,
+              path: 'rooms'
+            });
+            return { docs: [] } as any; 
           }),
           getDocs(collection(db, 'hotelConfig')).catch(err => {
-            console.error("Config fetch failed with error:", err.code, err.message);
-            handleFirestoreError(err, OperationType.LIST, 'hotelConfig');
+            console.error("Config fetch failed with error details:", {
+              code: err.code,
+              message: err.message,
+              path: 'hotelConfig'
+            });
+            return { empty: true, docs: [] } as any; 
           })
         ]);
         
-        // Rooms
-        const fetchedRooms = rSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Room));
-        if (fetchedRooms.length > 0) {
-          setDbRooms(fetchedRooms);
-          if (!selectedRoomId || fetchedRooms.every(r => r.id !== selectedRoomId)) {
-            setSelectedRoomId(fetchedRooms[0].id!);
-          }
-        } else {
-          setDbRooms(ROOMS); // Fallback
-        }
-
-        // Config
-        if (!cSnap.empty) {
+        // Handle Rooms
+        let hasInitializedConfig = false;
+        if (cSnap && !cSnap.empty && cSnap.docs.length > 0) {
+          hasInitializedConfig = true;
           const cData = cSnap.docs[0].data();
           setHotelConfig({
             ...HOTEL_INFO,
-            name: cData.name || HOTEL_INFO.name,
+            name: cData.name || 'Canopy Crest',
             address: cData.address || HOTEL_INFO.address,
             categories: cData.categories || HOTEL_INFO.categories
           });
+        } else {
+          setHotelConfig({ ...HOTEL_INFO, name: 'Canopy Crest' });
+        }
+
+        if (rSnap && rSnap.docs && rSnap.docs.length > 0) {
+          const fetchedRooms = rSnap.docs.map((doc: any) => ({ id: doc.id, ...doc.data() } as Room));
+          setDbRooms(fetchedRooms);
+          if (fetchedRooms.length > 0) {
+            setSelectedRoomId(fetchedRooms[0].id!);
+          }
+        } else {
+          // Only show mock data if config hasn't been set either (meaning completely new site)
+          if (!hasInitializedConfig) {
+            console.warn("No rooms found in firestore, using fallback data.");
+            setDbRooms(ROOMS);
+          } else {
+             setDbRooms([]);
+          }
         }
       } catch (e) {
-        console.error("Initial load error", e);
+        console.error("Initial load error handled:", e);
       }
     };
     fetchInitData();
@@ -109,7 +136,8 @@ export default function App() {
     const checkStaffStatus = async () => {
       if (user && user.email) {
         try {
-          const sDoc = await getDoc(doc(db, 'staff_roles', user.email));
+          const emailLower = user.email.toLowerCase();
+          const sDoc = await getDoc(doc(db, 'staff_roles', emailLower));
           if (sDoc.exists() && sDoc.data()?.isActive) {
             setIsStaff(true);
           } else {
@@ -134,9 +162,9 @@ export default function App() {
     const fetchRoomBookings = async () => {
       if (!user) return;
       try {
-        const adminEmail = import.meta.env.VITE_ADMIN_EMAIL || ADMIN_EMAIL;
+        const adminEmail = (import.meta.env.VITE_ADMIN_EMAIL || ADMIN_EMAIL).toLowerCase();
         let q;
-        if (user.email === adminEmail) {
+        if (user.email?.toLowerCase() === adminEmail) {
             q = query(collection(db, 'bookings'), where('roomId', '==', selectedRoomId));
         } else {
             // Guests can only query their own data per security rules
@@ -286,6 +314,7 @@ export default function App() {
 
       setShowCheckoutModal(false);
       setIsModalOpen(true);
+      alert("Booking confirmed successfully! You can view your details in the confirmation modal.");
       setToast({ message: "Success! Your reservation has been placed.", type: 'success' });
       setTimeout(() => setToast(null), 5000);
     } catch (error) {
@@ -325,7 +354,7 @@ export default function App() {
       <div className="max-w-7xl mx-auto">
         <header className="flex justify-between items-center mb-10 glass neo-shadow px-8 py-4 rounded-[2.5rem] sticky top-4 z-[60]">
           <div className="flex items-baseline gap-1">
-            <h1 className="text-3xl font-extrabold tracking-tighter bg-linear-to-br from-sky-500 to-indigo-600 bg-clip-text text-transparent">LUMINA</h1>
+            <h1 className="text-3xl font-extrabold tracking-tighter bg-linear-to-br from-sky-500 to-indigo-600 bg-clip-text text-transparent">CANOPY CREST</h1>
             <span className="text-xl font-light tracking-widest text-slate-400 dark:text-slate-500 uppercase">Hotel</span>
           </div>
           <div className="flex items-center gap-6">
@@ -441,13 +470,20 @@ export default function App() {
                     room={room}
                     isSelected={selectedRoomId === room.id}
                     onSelect={() => setSelectedRoomId(room.id!)}
-                    onReserve={(user?.email === (import.meta.env.VITE_ADMIN_EMAIL || ADMIN_EMAIL) || isStaff) ? undefined : () => initiateBooking(room)}
+                    onReserve={(user?.email?.toLowerCase() === (import.meta.env.VITE_ADMIN_EMAIL || ADMIN_EMAIL).toLowerCase() || isStaff) ? undefined : () => initiateBooking(room)}
                     onPriceAlert={() => handlePriceAlert(room)}
                     nights={nights}
                     guests={adults + children}
                     isOverlapping={selectedRoomId === room.id ? hasDateOverlap : false}
                   />
                 ))}
+                {dbRooms.length === 0 && (
+                   <div className="col-span-1 md:col-span-3 py-16 text-center border-2 border-dashed border-slate-200 dark:border-slate-800 rounded-[2rem]">
+                      <BedDouble size={48} className="mx-auto mb-4 text-slate-300 dark:text-slate-600" />
+                      <h3 className="text-xl font-bold dark:text-white">No sanctuaries available</h3>
+                      <p className="text-slate-500 dark:text-slate-400 mt-2">Check back later or contact us for private arrangements.</p>
+                   </div>
+                )}
               </div>
               
               <div className="mt-8 p-8 bg-slate-50/50 dark:bg-slate-800/30 rounded-3xl border border-slate-100 dark:border-slate-800">
@@ -510,7 +546,7 @@ export default function App() {
                     </div>
                  </div>
                  
-                 {user?.email !== (import.meta.env.VITE_ADMIN_EMAIL || ADMIN_EMAIL) && (
+                 {user?.email?.toLowerCase() !== (import.meta.env.VITE_ADMIN_EMAIL || ADMIN_EMAIL).toLowerCase() && (
                    <div className="mt-8 pt-6 border-t border-slate-200 dark:border-slate-700 flex items-center justify-between">
                      <div>
                        <div className="text-xs text-slate-500 dark:text-slate-400 uppercase">Total stay</div>

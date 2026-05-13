@@ -1,12 +1,12 @@
 import React, { useEffect, useState, useMemo } from 'react';
-import { collection, getDocs, addDoc, onSnapshot, query, orderBy, limit, doc, updateDoc, deleteDoc, setDoc } from 'firebase/firestore';
+import { collection, getDocs, addDoc, onSnapshot, query, orderBy, limit, doc, updateDoc, deleteDoc, setDoc, where } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { useAuth } from '../contexts/AuthContext';
 import { Booking, Room, PriceAlert } from '../types';
 import { ADMIN_EMAIL } from '../constants';
 import { Chat } from './Chat';
 import { motion, AnimatePresence } from 'motion/react';
-import { Download, CalendarIcon, Sun, Moon, Bell, Users, Shield, ShieldOff, MapPin, Tag, Info, List, Image as ImageIcon, MessageCircle, Maximize, MessageSquare } from 'lucide-react';
+import { Download, CalendarIcon, Sun, Moon, Bell, Users, Shield, ShieldOff, MapPin, Tag, Info, List, Image as ImageIcon, MessageCircle, Maximize, MessageSquare, X, Star } from 'lucide-react';
 
 interface StaffMember {
   id: string;
@@ -21,15 +21,17 @@ export const Admin = () => {
   const [rooms, setRooms] = useState<Room[]>([]);
   const [alerts, setAlerts] = useState<PriceAlert[]>([]);
   const [hotelConfig, setHotelConfig] = useState<{address: string, categories: string[], lat: number, lng: number, name?: string}>({ 
-    address: '123 Luxury Ave, Maldives', 
-    categories: ['Seaside', 'Garden', 'Suite', 'Penthouse'], 
-    lat: 4.1755, 
-    lng: 73.5093 
+    address: 'Mabira Forest, Jinja Road', 
+    categories: ['Standard', 'Suite', 'Family', 'Luxe'], 
+    lat: 0.3833, 
+    lng: 32.9667,
+    name: 'Canopy Crest'
   });
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
-  const [view, setView] = useState<'bookings' | 'rooms' | 'messages' | 'staff' | 'settings' | 'alerts'>('bookings');
+  const [view, setView] = useState<'bookings' | 'rooms' | 'messages' | 'staff' | 'settings' | 'alerts' | 'reviews'>('bookings');
   const [loading, setLoading] = useState(true);
   const [isStaff, setIsStaff] = useState(false);
+  const [feedbacks, setFeedbacks] = useState<any[]>([]);
   
   // Notifications & Staff
   const [unreadCount, setUnreadCount] = useState(0);
@@ -40,6 +42,7 @@ export const Admin = () => {
   const [newStaffRole, setNewStaffRole] = useState('front_desk');
   const [errorStatus, setErrorStatus] = useState<string | null>(null);
   
+  const [editingRoomId, setEditingRoomId] = useState<string | null>(null);
   const [newRoom, setNewRoom] = useState<Room>({ 
     name: '', 
     pricePerNight: 0, 
@@ -80,7 +83,8 @@ export const Admin = () => {
           address: data.address || '',
           categories: data.categories || [],
           lat: data.coordinates?.lat || 0,
-          lng: data.coordinates?.lng || 0
+          lng: data.coordinates?.lng || 0,
+          name: data.name || 'Canopy Crest'
         });
       }
     } catch (e) {
@@ -92,6 +96,7 @@ export const Admin = () => {
     try {
       const snap = await getDocs(collection(db, 'hotelConfig'));
       const data = {
+        name: hotelConfig.name || 'Canopy Crest',
         address: hotelConfig.address,
         categories: hotelConfig.categories,
         coordinates: { lat: Number(hotelConfig.lat), lng: Number(hotelConfig.lng) },
@@ -102,16 +107,18 @@ export const Admin = () => {
       } else {
         await updateDoc(doc(db, 'hotelConfig', snap.docs[0].id), data);
       }
-      setShowToast({ message: 'Settings saved successfully!', id: Date.now() });
+      setShowToast({ message: 'Canopy Crest branding updated!', id: Date.now() });
     } catch (e) {
       console.error(e);
+      handleFirestoreError(e, OperationType.UPDATE, 'hotelConfig');
     }
   };
 
   const addStaff = async () => {
     if (!newStaffEmail) return;
     try {
-      await setDoc(doc(db, 'staff_roles', newStaffEmail), { email: newStaffEmail, role: newStaffRole, isActive: true });
+      const emailLower = newStaffEmail.toLowerCase();
+      await setDoc(doc(db, 'staff_roles', emailLower), { email: emailLower, role: newStaffRole, isActive: true });
       setNewStaffEmail('');
       fetchStaff();
     } catch (e) {
@@ -139,7 +146,7 @@ export const Admin = () => {
 
   useEffect(() => {
     const adminEmail = import.meta.env.VITE_ADMIN_EMAIL || ADMIN_EMAIL;
-    if (user?.email === adminEmail) {
+    if (user?.email?.toLowerCase() === adminEmail.toLowerCase()) {
       // Listen to bookings for real-time notifications
       const qb = query(collection(db, 'bookings'), orderBy('createdAt', 'desc'));
       let initialBookingLoad = true;
@@ -203,8 +210,8 @@ export const Admin = () => {
 
   useEffect(() => {
     const fetchData = async () => {
-        const adminEmail = import.meta.env.VITE_ADMIN_EMAIL || ADMIN_EMAIL;
-        const isOfficialAdmin = user?.email === adminEmail;
+        const adminEmail = (import.meta.env.VITE_ADMIN_EMAIL || ADMIN_EMAIL).toLowerCase();
+        const isOfficialAdmin = user?.email?.toLowerCase() === adminEmail;
         
         // Either admin or established staff
         if (isOfficialAdmin || isStaff) {
@@ -215,7 +222,8 @@ export const Admin = () => {
               getDocs(collection(db, 'rooms')),
               getDocs(collection(db, 'staff_roles')),
               getDocs(collection(db, 'hotelConfig')),
-              getDocs(collection(db, 'priceAlerts'))
+              getDocs(collection(db, 'priceAlerts')),
+              getDocs(collection(db, 'feedback'))
             ]);
 
             results.forEach((res, i) => {
@@ -235,6 +243,7 @@ export const Admin = () => {
                   });
                 }
                 if (i === 4) setAlerts(snap.docs.map(doc => ({ id: doc.id, ...doc.data() } as PriceAlert)));
+                if (i === 5) setFeedbacks(snap.docs.map(doc => ({ id: doc.id, ...doc.data() })));
               } else {
                 console.warn(`Fetch ${i} failed:`, res.reason);
               }
@@ -291,7 +300,15 @@ export const Admin = () => {
 
   const addRoom = async () => {
     try {
-      await addDoc(collection(db, 'rooms'), newRoom);
+      if (editingRoomId) {
+        await updateDoc(doc(db, 'rooms', editingRoomId), { ...newRoom });
+        setShowToast({ message: 'Room updated successfully!', id: Date.now() });
+      } else {
+        await addDoc(collection(db, 'rooms'), newRoom);
+        setShowToast({ message: 'New room added!', id: Date.now() });
+      }
+      
+      setEditingRoomId(null);
       setNewRoom({ 
         name: '', pricePerNight: 0, category: '', capacity: 1, imageUrl: '',
         description: '', amenities: [], images: [], sizeSqM: 30, bedType: 'King' 
@@ -299,12 +316,93 @@ export const Admin = () => {
       const rSnap = await getDocs(collection(db, 'rooms'));
       setRooms(rSnap.docs.map(doc => ({ id: doc.id, ...doc.data() } as Room)));
     } catch (error) {
-      handleFirestoreError(error, OperationType.CREATE, 'rooms');
+      handleFirestoreError(error, editingRoomId ? OperationType.UPDATE : OperationType.CREATE, 'rooms');
     }
   };
 
-  const adminEmail = import.meta.env.VITE_ADMIN_EMAIL || ADMIN_EMAIL;
-  if (loading && !isStaff && user?.email !== adminEmail) {
+  const deleteRoom = async (id: string) => {
+    if (!window.confirm('Are you sure you want to delete this room? This will not delete historical bookings.')) return;
+    try {
+      await deleteDoc(doc(db, 'rooms', id));
+      setRooms(prev => prev.filter(r => r.id !== id));
+      setShowToast({ message: 'Room deleted.', id: Date.now() });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `rooms/${id}`);
+    }
+  };
+
+  const editRoom = (room: Room) => {
+    setNewRoom({ ...room });
+    setEditingRoomId(room.id || null);
+    // Scroll to form if needed
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const deleteBooking = async (id: string) => {
+    if (!window.confirm('Delete this booking record?')) return;
+    try {
+      await deleteDoc(doc(db, 'bookings', id));
+      setBookings(prev => prev.filter(b => b.id !== id));
+      setShowToast({ message: 'Booking removed.', id: Date.now() });
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `bookings/${id}`);
+    }
+  };
+
+  const clearUserMessages = async (userId: string) => {
+    if (!window.confirm(`Clear all messages for user ${userId}? This cannot be undone.`)) return;
+    try {
+      const q = query(collection(db, 'messages'), where('userId', '==', userId));
+      const snap = await getDocs(q);
+      const batchPromises = snap.docs.map(d => deleteDoc(d.ref));
+      await Promise.all(batchPromises);
+      setShowToast({ message: 'Conversation cleared.', id: Date.now() });
+      if (selectedUserId === userId) setSelectedUserId(null);
+    } catch (e) {
+      console.error(e);
+      handleFirestoreError(e, OperationType.DELETE, 'messages');
+    }
+  };
+
+  const deleteAlert = async (id: string) => {
+    try {
+      await deleteDoc(doc(db, 'priceAlerts', id));
+      setAlerts(prev => prev.filter(a => a.id !== id));
+    } catch (error) {
+      handleFirestoreError(error, OperationType.DELETE, `priceAlerts/${id}`);
+    }
+  };
+
+  const deleteFeedback = async (id: string) => {
+    if (!window.confirm('Delete this review?')) return;
+    try {
+      await deleteDoc(doc(db, 'feedback', id));
+      setFeedbacks(prev => prev.filter(f => f.id !== id));
+    } catch (e) {
+      handleFirestoreError(e, OperationType.DELETE, `feedback/${id}`);
+    }
+  };
+
+  const deleteStaff = async (id: string) => {
+    if (!window.confirm('Remove this staff member permanently?')) return;
+    try {
+      await deleteDoc(doc(db, 'staff_roles', id));
+      setStaff(prev => prev.filter(s => s.id !== id));
+    } catch (e) {
+      handleFirestoreError(e, OperationType.DELETE, `staff_roles/${id}`);
+    }
+  };
+
+  const adminEmails = [
+    (import.meta.env.VITE_ADMIN_EMAIL || ADMIN_EMAIL).toLowerCase(),
+    'samilutads28@gmail.com'
+  ];
+  
+  const isUserAdmin = useMemo(() => {
+    return user?.email && adminEmails.includes(user.email.toLowerCase());
+  }, [user]);
+
+  if (loading && !isStaff && !isUserAdmin) {
     return (
       <div className="p-8 flex items-center justify-center min-h-[400px]">
         <div className="w-8 h-8 border-4 border-sky-600 border-t-transparent rounded-full animate-spin"></div>
@@ -312,11 +410,12 @@ export const Admin = () => {
     );
   }
 
-  if (user?.email !== adminEmail && !isStaff) {
+  if (!isUserAdmin && !isStaff) {
     return <div className="p-8 text-center bg-white dark:bg-slate-900 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-800">
       <ShieldOff size={48} className="mx-auto mb-4 text-slate-300" />
       <h2 className="text-xl font-bold mb-2">Access Denied</h2>
       <p className="text-slate-500">You do not have permission to view this dashboard.</p>
+      <p className="text-xs text-slate-400 mt-4">Current user: {user?.email}</p>
     </div>;
   }
 
@@ -343,7 +442,7 @@ export const Admin = () => {
 
       <div className="flex justify-between items-center mb-10 gap-6 overflow-x-auto pb-4 scrollbar-hide">
         <div className="flex gap-2 p-1.5 bg-slate-100/50 dark:bg-slate-800/50 rounded-full border border-slate-200/50 dark:border-slate-700/50">
-          {['bookings', 'rooms', 'alerts', 'messages', 'staff', 'settings'].map(v => (
+          {['bookings', 'rooms', 'alerts', 'messages', 'staff', 'reviews', 'settings'].map(v => (
             <button 
               key={v} 
               onClick={() => setView(v as any)} 
@@ -435,6 +534,7 @@ export const Admin = () => {
                       <th className="px-8 py-5">Capacity</th>
                       <th className="px-8 py-5">Total Pay</th>
                       <th className="px-8 py-5">Booking Date</th>
+                      <th className="px-8 py-5 text-right">Actions</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -462,6 +562,15 @@ export const Admin = () => {
                         <td className="px-8 py-6 text-xs font-bold text-slate-400">
                             {new Date(b.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
                         </td>
+                        <td className="px-8 py-6 text-right">
+                          <button 
+                            onClick={() => deleteBooking(b.id!)}
+                            className="p-2 text-rose-500 hover:bg-rose-500/10 rounded-xl transition-all"
+                            title="Delete Booking Record"
+                          >
+                            <ShieldOff size={16} />
+                          </button>
+                        </td>
                       </motion.tr>
                     ))}
                   </tbody>
@@ -482,7 +591,7 @@ export const Admin = () => {
                 <div className="w-10 h-10 bg-indigo-600 rounded-2xl flex items-center justify-center neo-shadow">
                     <ImageIcon className="text-white" size={20} />
                 </div>
-                Forge New Space
+                {editingRoomId ? 'Modify Space' : 'Forge New Space'}
               </h2>
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-8">
                 <div className="space-y-6">
@@ -536,8 +645,13 @@ export const Admin = () => {
                 </div>
               </div>
               <div className="mt-10 flex justify-end items-center gap-6">
-                <button onClick={() => setNewRoom({ name:'', pricePerNight:0, category:'', capacity:1, imageUrl:'', description:'', amenities:[], images:[], sizeSqM:30, bedType:'King' })} className="text-xs font-bold text-slate-400 uppercase tracking-widest hover:text-slate-600 dark:hover:text-slate-200 transition">Discard Draft</button>
-                <button onClick={addRoom} className="bg-slate-900 dark:bg-sky-600 text-white rounded-2xl px-12 py-4 font-bold transition-all active:scale-95 shadow-2xl neo-shadow">Ship New Room</button>
+                <button onClick={() => {
+                  setEditingRoomId(null);
+                  setNewRoom({ name:'', pricePerNight:0, category:'', capacity:1, imageUrl:'', description:'', amenities:[], images:[], sizeSqM:30, bedType:'King' });
+                }} className="text-xs font-bold text-slate-400 uppercase tracking-widest hover:text-slate-600 dark:hover:text-slate-200 transition">Discard Draft</button>
+                <button onClick={addRoom} className="bg-slate-900 dark:bg-sky-600 text-white rounded-2xl px-12 py-4 font-bold transition-all active:scale-95 shadow-2xl neo-shadow">
+                  {editingRoomId ? 'Commit Changes' : 'Ship New Room'}
+                </button>
               </div>
             </div>
             
@@ -571,6 +685,14 @@ export const Admin = () => {
                         </div>
                         <div className="flex items-center gap-1.5 text-[10px] font-bold text-slate-400 uppercase tracking-widest">
                             <Maximize size={12} strokeWidth={3} /> {r.sizeSqM} m²
+                        </div>
+                        <div className="ml-auto flex gap-2">
+                           <button onClick={(e) => { e.stopPropagation(); editRoom(r); }} className="p-2 hover:bg-sky-500/10 text-sky-600 rounded-lg transition-colors">
+                             <List size={14} />
+                           </button>
+                           <button onClick={(e) => { e.stopPropagation(); deleteRoom(r.id!); }} className="p-2 hover:bg-rose-500/10 text-rose-500 rounded-lg transition-colors">
+                             <ShieldOff size={14} />
+                           </button>
                         </div>
                       </div>
                     </div>
@@ -613,7 +735,15 @@ export const Admin = () => {
                     onClick={() => setSelectedUserId(u)} 
                     className={`block w-full text-left p-5 rounded-3xl transition-all duration-300 relative group ${selectedUserId === u ? 'bg-slate-900 dark:bg-sky-600 text-white shadow-xl translate-x-2' : 'hover:bg-white/50 dark:hover:bg-slate-800/50'}`}
                     >
-                    <div className="font-bold text-sm truncate">{u}</div>
+                    <div className="flex justify-between items-center pr-6">
+                      <div className="font-bold text-sm truncate max-w-[140px]">{u}</div>
+                      <button 
+                        onClick={(e) => { e.stopPropagation(); clearUserMessages(u); }}
+                        className={`opacity-0 group-hover:opacity-100 p-1.5 hover:bg-rose-500/20 rounded-lg text-rose-500 transition-all ${selectedUserId === u ? 'text-white' : ''}`}
+                      >
+                        <X size={14} />
+                      </button>
+                    </div>
                     <div className={`text-[10px] font-bold uppercase tracking-wider mt-1 ${selectedUserId === u ? 'text-sky-100/60' : 'text-slate-400'}`}>
                         {selectedUserId === u ? 'Connected' : 'Tap to engage'}
                     </div>
@@ -726,12 +856,21 @@ export const Admin = () => {
                         )}
                       </td>
                       <td className="px-8 py-6 text-right">
-                         <button 
-                           onClick={() => revokeStaff(s.id, s.isActive)}
-                           className={`text-[10px] font-black uppercase tracking-widest px-5 py-2.5 rounded-xl transition-all active:scale-95 ${s.isActive ? 'text-rose-500 bg-rose-500/10 hover:bg-rose-500/20' : 'text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20'}`}
-                         >
-                           {s.isActive ? 'Revoke Access' : 'Restore Access'}
-                         </button>
+                         <div className="flex justify-end gap-2">
+                           <button 
+                             onClick={() => revokeStaff(s.id, s.isActive)}
+                             className={`text-[10px] font-black uppercase tracking-widest px-5 py-2.5 rounded-xl transition-all active:scale-95 ${s.isActive ? 'text-rose-500 bg-rose-500/10 hover:bg-rose-500/20' : 'text-emerald-500 bg-emerald-500/10 hover:bg-emerald-500/20'}`}
+                           >
+                             {s.isActive ? 'Revoke' : 'Restore'}
+                           </button>
+                           <button 
+                             onClick={() => deleteStaff(s.id)}
+                             className="bg-rose-500 text-white p-2.5 rounded-xl hover:bg-rose-600 transition shadow-lg shadow-rose-500/20"
+                             title="Delete Permanently"
+                           >
+                             <ShieldOff size={14} />
+                           </button>
+                         </div>
                       </td>
                     </tr>
                   ))}
@@ -786,8 +925,13 @@ export const Admin = () => {
                         <td className="px-8 py-6">
                             <div className="text-lg font-black text-slate-900 dark:text-sky-400 tracking-tight">Below ${a.currentPrice}</div>
                         </td>
-                        <td className="px-8 py-6 text-right text-[10px] font-bold text-slate-400 uppercase tracking-widest">
-                            {new Date(a.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                        <td className="px-8 py-6 text-right">
+                           <div className="flex flex-col items-end gap-1">
+                             <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">
+                               {new Date(a.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                             </span>
+                             <button onClick={() => deleteAlert(a.id!)} className="text-[10px] font-bold text-rose-500 hover:underline">Dismiss</button>
+                           </div>
                         </td>
                       </tr>
                     ))}
@@ -802,6 +946,46 @@ export const Admin = () => {
                   </tbody>
                 </table>
               </div>
+            </div>
+          </motion.div>
+        )}
+
+        {view === 'reviews' && (
+          <motion.div 
+            key="reviews"
+            initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -20 }}
+            className="space-y-6"
+          >
+            <div className="bg-white/50 dark:bg-slate-900/50 p-8 rounded-[2.5rem] border border-white/20 neo-shadow">
+              <h2 className="text-2xl font-black tracking-tight flex items-center gap-3">
+                <div className="w-10 h-10 bg-indigo-600 rounded-2xl flex items-center justify-center neo-shadow">
+                    <Star className="text-white" size={20} />
+                </div>
+                Guest Voices
+              </h2>
+              <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest mt-1">Review moderation portal</p>
+            </div>
+            
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+              {feedbacks.map(f => (
+                <div key={f.id} className="glass p-6 rounded-[2rem] border border-white/20 neo-shadow relative group">
+                   <div className="flex justify-between mb-4">
+                      <div className="font-bold text-slate-900 dark:text-white">{f.userName}</div>
+                      <div className="text-[10px] text-slate-400 uppercase font-bold">{new Date(f.createdAt).toLocaleDateString()}</div>
+                   </div>
+                   <p className="text-sm text-slate-600 dark:text-slate-300 italic mb-6">"{f.comment}"</p>
+                   <div className="flex justify-between items-center">
+                      <button onClick={() => deleteFeedback(f.id)} className="text-rose-500 text-[10px] font-bold uppercase tracking-widest hover:underline opacity-0 group-hover:opacity-100 transition-opacity">Delete Permanently</button>
+                      <button className="text-sky-600 text-[10px] font-bold uppercase tracking-widest hover:underline">Reply to guest</button>
+                   </div>
+                </div>
+              ))}
+              {feedbacks.length === 0 && (
+                <div className="col-span-full py-20 text-center glass rounded-[2.5rem] opacity-40">
+                   <Star size={48} className="mx-auto mb-4" />
+                   <p className="font-bold uppercase tracking-widest text-sm">No feedback received via app yet</p>
+                </div>
+              )}
             </div>
           </motion.div>
         )}

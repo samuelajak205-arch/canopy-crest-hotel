@@ -1,8 +1,8 @@
 import { Room } from './types';
 
 export const HOTEL_INFO = {
-  name: "Lumina Hotel",
-  address: "Kibuloka Matatu Stage, Kampala",
+  name: "Canopy Crest",
+  address: "Mabira Forest, Jinja Road",
   rating: 8.3,
   reviewsCount: 55,
   stars: 5,

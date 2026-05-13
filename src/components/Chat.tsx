@@ -35,18 +35,18 @@ export const Chat = ({ targetUserId }: { targetUserId: string }) => {
   const sendMessage = async () => {
     if (!user || !newMessage.trim()) return;
 
-    const isAdmin = user.email === (import.meta.env.VITE_ADMIN_EMAIL || ADMIN_EMAIL);
+    const isAdminEmail = user.email?.toLowerCase() === (import.meta.env.VITE_ADMIN_EMAIL || ADMIN_EMAIL).toLowerCase();
 
     try {
       await addDoc(collection(db, 'messages'), {
         userId: targetUserId,
-        sender: isAdmin ? 'admin' : 'user',
+        sender: isAdminEmail ? 'admin' : 'user',
         content: newMessage,
-        isSuggestion: !isAdmin && isSuggestion,
+        isSuggestion: !isAdminEmail && isSuggestion,
         createdAt: serverTimestamp(),
       });
       setNewMessage('');
-      if (!isAdmin) setIsSuggestion(false);
+      if (!isAdminEmail) setIsSuggestion(false);
     } catch (error) {
       handleFirestoreError(error, OperationType.CREATE, 'messages');
     }
@@ -58,7 +58,7 @@ export const Chat = ({ targetUserId }: { targetUserId: string }) => {
     return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   };
 
-  const isAdminSender = (sender: string) => sender === 'admin';
+  const isAdminSenderCheck = (sender: string) => sender === 'admin';
 
   return (
     <div className="flex flex-col h-full min-h-[500px] overflow-hidden bg-transparent">
@@ -72,17 +72,17 @@ export const Chat = ({ targetUserId }: { targetUserId: string }) => {
            </div>
         ) : (
           messages.map((m: any) => {
-            const isAdmin = isAdminSender(m.sender);
+            const isMsgAdmin = isAdminSenderCheck(m.sender);
             return (
               <motion.div 
-                initial={{ opacity: 0, x: isAdmin ? 20 : -20 }}
+                initial={{ opacity: 0, x: isMsgAdmin ? 20 : -20 }}
                 animate={{ opacity: 1, x: 0 }}
                 key={m.id} 
-                className={`flex flex-col max-w-[85%] ${isAdmin ? 'self-end items-end ml-auto' : 'self-start items-start mr-auto'}`}
+                className={`flex flex-col max-w-[85%] ${isMsgAdmin ? 'self-end items-end ml-auto' : 'self-start items-start mr-auto'}`}
               >
                 <div 
                   className={`px-6 py-3.5 rounded-[1.8rem] shadow-sm text-sm font-medium leading-relaxed border ${
-                    isAdmin 
+                    isMsgAdmin 
                       ? 'bg-slate-900 dark:bg-sky-600 text-white rounded-br-none border-transparent neo-shadow' 
                       : 'glass text-slate-900 dark:text-slate-100 rounded-bl-none border-white/20 neo-shadow'
                   }`}
@@ -90,8 +90,8 @@ export const Chat = ({ targetUserId }: { targetUserId: string }) => {
                   {m.isSuggestion && <span className="mr-2 inline-flex items-center justify-center w-5 h-5 bg-yellow-400 rounded-full text-[10px] shadow-lg">💡</span>}
                   {m.content}
                 </div>
-                <div className={`flex gap-3 text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-2 px-1 ${isAdmin ? 'justify-end' : ''}`}>
-                  <span>{isAdmin ? 'Operational Admin' : 'Secure Participant'}</span>
+                <div className={`flex gap-3 text-[10px] font-bold uppercase tracking-widest text-slate-400 mt-2 px-1 ${isMsgAdmin ? 'justify-end' : ''}`}>
+                  <span>{isMsgAdmin ? 'Operational Admin' : 'Secure Participant'}</span>
                   <span className="opacity-40">•</span>
                   <span>{formatTime(m.createdAt)}</span>
                 </div>
@@ -101,7 +101,7 @@ export const Chat = ({ targetUserId }: { targetUserId: string }) => {
         )}
       </div>
       <div className="p-6 glass border-t border-white/20">
-        {!isAdminSender(user?.email === (import.meta.env.VITE_ADMIN_EMAIL || ADMIN_EMAIL) ? 'admin' : 'user') && (
+        {!isAdminSenderCheck(user?.email?.toLowerCase() === (import.meta.env.VITE_ADMIN_EMAIL || ADMIN_EMAIL).toLowerCase() ? 'admin' : 'user') && (
           <label className="flex items-center gap-3 mb-4 text-[10px] font-bold text-slate-400 uppercase tracking-widest cursor-pointer group hover:text-sky-500 transition-colors">
             <input 
               type="checkbox" 
