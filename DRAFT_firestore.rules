@@ -1,0 +1,42 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // --- Helpers ---
+    function isSignedIn() { return request.auth != null; }
+    function isValidId(id) { return id is string && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$'); }
+    function isOwner(userId) { return isSignedIn() && request.auth.uid == userId; }
+    
+    function incoming() { return request.resource.data; }
+    function existing() { return resource.data; }
+
+    function isValidBooking(data) {
+      return data.userId is string 
+          && data.roomId is number
+          && data.checkIn is string
+          && data.checkOut is string
+          && data.adults is number
+          && data.totalPrice is number
+          && data.createdAt is string;
+    }
+
+    // --- Safety Net ---
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Bookings ---
+    match /bookings/{bookingId} {
+      allow create: if isSignedIn() 
+                    && isValidId(bookingId) 
+                    && isValidBooking(incoming())
+                    && incoming().userId == request.auth.uid;
+      
+      allow read: if isSignedIn() && existing().userId == request.auth.uid;
+      
+      allow update: if false; // Bookings are immutable for MVP
+      allow delete: if false;
+    }
+  }
+}

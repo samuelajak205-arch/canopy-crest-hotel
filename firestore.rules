@@ -1,0 +1,75 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // --- Helpers ---
+    function isSignedIn() { return request.auth != null; }
+    
+    function isAdmin() { 
+      return isSignedIn() && (
+        request.auth.uid == "m5ArQWICm4gPHPhUlh2FpdXso8C3" || 
+        (request.auth.token.email != null && request.auth.token.email.lower() == "samuelajak205@gmail.com") ||
+        (request.auth.token.email != null && request.auth.token.email.lower() == "samilutads28@gmail.com")
+      ); 
+    }
+
+    function isManager() {
+      // Simplified manager check to avoid exists() for now
+      return isAdmin();
+    }
+    
+    function incoming() { return request.resource.data; }
+    
+    // Public collections (Rooms, Config, Images, Feedback)
+    match /rooms/{roomId} {
+      allow read: if true;
+      allow write: if isManager();
+    }
+
+    match /hotelConfig/{configId} {
+      allow read: if true;
+      allow write: if isManager();
+    }
+
+    match /hotelImages/{imageId} {
+      allow read: if true;
+      allow write: if isManager();
+    }
+
+    match /feedback/{feedbackId} {
+      allow read: if true;
+      allow create: if isSignedIn();
+      allow update, delete: if isManager();
+    }
+
+    // Role-based collections
+    match /bookings/{bookingId} {
+      allow create: if isSignedIn() && (incoming().userId == request.auth.uid || isManager());
+      allow get, list: if isManager() || (isSignedIn() && (resource == null || resource.data.userId == request.auth.uid));
+      allow update, delete: if isManager();
+    }
+
+    match /staff_roles/{staffId} {
+      allow read: if isManager() || (isSignedIn() && (staffId == request.auth.token.email || staffId == request.auth.token.email.lower()));
+      allow write: if isAdmin();
+    }
+
+    match /messages/{messageId} {
+      allow get, list: if isManager() || (isSignedIn() && (resource == null || resource.data.userId == request.auth.uid));
+      allow create: if isSignedIn() && (incoming().userId == request.auth.uid || isManager());
+      allow update, delete: if isManager();
+    }
+
+    match /priceAlerts/{alertId} {
+      allow create: if isSignedIn() && (incoming().userId == request.auth.uid || isManager());
+      allow get, list: if isManager() || (isSignedIn() && (resource == null || resource.data.userId == request.auth.uid));
+      allow delete: if isSignedIn() && (resource.data.userId == request.auth.uid || isManager());
+    }
+
+    // Default deny with admin escape hatch
+    match /{document=**} {
+      allow read, write: if isAdmin();
+    }
+  }
+}

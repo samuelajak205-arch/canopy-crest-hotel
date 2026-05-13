@@ -1,0 +1,6 @@
+{
+  "name": "Lumina Hotel Booking",
+  "description": "Modern hotel room booking prototype.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": []
+}

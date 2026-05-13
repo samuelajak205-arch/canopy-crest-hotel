@@ -1,0 +1,118 @@
+{
+  "entities": {
+    "Room": {
+      "title": "Room",
+      "description": "Room information",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string" },
+        "pricePerNight": { "type": "number" },
+        "category": { "type": "string" },
+        "capacity": { "type": "number" },
+        "imageUrl": { "type": "string" }
+      },
+      "required": ["name", "pricePerNight", "category", "capacity", "imageUrl"]
+    },
+    "Booking": {
+      "title": "Booking",
+      "description": "User booking information",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "email": { "type": "string" },
+        "roomId": { "type": "number" },
+        "checkIn": { "type": "string" },
+        "checkOut": { "type": "string" },
+        "adults": { "type": "number" },
+        "children": { "type": "number" },
+        "totalPrice": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "email", "roomId", "checkIn", "checkOut", "adults", "children", "totalPrice", "createdAt"]
+    },
+    "HotelImage": {
+      "title": "HotelImage",
+      "description": "Images of the hotel",
+      "type": "object",
+      "properties": {
+        "url": { "type": "string" },
+        "altText": { "type": "string" }
+      },
+      "required": ["url", "altText"]
+    },
+    "Feedback": {
+      "title": "Feedback",
+      "description": "Client feedback",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userName": { "type": "string" },
+        "comment": { "type": "string" },
+        "reply": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userName", "comment", "createdAt"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "Messages between admin and user",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "sender": { "type": "string" },
+        "content": { "type": "string" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "sender", "content", "createdAt"]
+    },
+    "PriceAlert": {
+      "title": "PriceAlert",
+      "description": "Alerts for room price drops",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "userEmail": { "type": "string" },
+        "roomId": { "type": "string" },
+        "roomName": { "type": "string" },
+        "currentPrice": { "type": "number" },
+        "targetPrice": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["userId", "userEmail", "roomId", "roomName", "currentPrice", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/bookings/{bookingId}": {
+      "schema": "Booking",
+      "description": "User bookings"
+    },
+    "/rooms/{roomId}": {
+      "schema": "Room",
+      "description": "Hotels rooms"
+    },
+    "/hotelImages/{imageId}": {
+      "schema": "HotelImage",
+      "description": "Hotel images"
+    },
+    "/feedback/{feedbackId}": {
+      "schema": "Feedback",
+      "description": "Client feedback"
+    },
+    "/messages/{messageId}": {
+      "schema": "Message",
+      "description": "User messages"
+    },
+    "/priceAlerts/{alertId}": {
+      "schema": "PriceAlert",
+      "description": "User price alerts"
+    },
+    "/staff_roles/{staffId}": {
+      "schema": "object",
+      "description": "Staff roles and permissions"
+    },
+    "/hotelConfig/{configId}": {
+      "schema": "object",
+      "description": "Hotel configuration and branding"
+    }
+  }
+}
